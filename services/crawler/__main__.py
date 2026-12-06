@@ -1,49 +1,47 @@
-from typing import Iterable
+import pika
+from .scripts.gather import callback
 
-from .scraper import InstagramScraper
-from .output import *
-from .pipeline import *
+EXCHANGE = "crawler"
 
+connection = pika.BlockingConnection(
+    pika.ConnectionParameters(host="localhost")
+)
+channel = connection.channel()
+workers = [
+    {
+        "name": "gather",
+        "callback": callback,
+        "auto_act": False
+    }, {
+        "name": "fulfill",
+        "callback": print,
+        "auto_act": False
+    }
+]
 
-SCRAPER = {
-    "instagram": InstagramScraper()
-}
+channel.exchange_declare(
+    exchange=EXCHANGE,
+    exchange_type="direct",
+    durable=True
+)
 
-PIPELINE = {
-    "default": [
-        pipelinePrint,
-        pipelinePrint2
-    ]
-}
+for worker in workers:
+    queue_name = EXCHANGE + "." + worker["name"]
+    channel.queue_declare(
+        queue= queue_name,
+        durable=True
+    )
 
-def seed_from_tags(
-        source: str,
-        tagName: str,
-        pipeline = PIPELINE["default"]
-    ) -> list[PostInformation]:
+    channel.queue_bind(
+        queue=queue_name,
+        routing_key=worker["name"],
+        exchange=EXCHANGE
+    )    
 
-    scraper = SCRAPER.get(source)
-    data = scraper.seeds_from_tag(tagName, 10)
+    channel.basic_consume(
+        queue=queue_name,
+        on_message_callback=worker["callback"],
+        auto_ack=worker.get("auto_act", True)
+    )
 
-    def fetch_comments(media_id: str) :
-        cl = scraper.client
-        pk = cl.media_pk_from_code(media_id)
-        md = cl.media_id(pk)
-
-        return cl.media_comments(md, 10)
-
-    breakpoint()
-
-    # for pipe in pipeline:
-    #     data = pipe(scraper, data)
-        
-    # return list(data)
-
-if __name__ == "__main__":
-    from ..bob import BlockObject
-
-    seed_from_tags("instagram", "#jakarta")
-    # bob = BlockObject()
-    
-    # for da in data:
-    #     print(da.caption)
+channel.start_consuming()
