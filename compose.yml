@@ -1,0 +1,9 @@
+services:
+  proxy:
+    build: ./services/proxy
+    ports:
+      - "${NIMPER_PORT}:8080"
+    environment:
+      NIMPER_BIND: 0.0.0.0
+      NIMPER_PORT: 8080
+    restart: unless-stopped
